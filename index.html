@@ -86,6 +86,10 @@ input[type=number],input[type=search]{font:inherit;font-size:16px;color:var(--in
 #tonight .sun div{border-top:2px solid var(--line);padding-top:4px;font-size:13px;color:var(--dim)}
 #tonight .sun b{display:block;color:var(--ink);font-size:16px}
 #tonight h4{margin:14px 0 0;font-size:13px;color:var(--warm);font-weight:700}
+#tonight .cl{display:flex;gap:2px;margin:10px 0 2px}
+#tonight .cl div{flex:1 1 0;text-align:center;font-size:11px;color:var(--dim);white-space:nowrap}
+#tonight .cl i{display:block;height:44px;border-radius:4px;margin-bottom:3px}
+#tonight .verdict{font-weight:700;margin:6px 0 0}
 #toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 100px);transform:translateX(-50%);padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 #toast.show{opacity:1}
 #red{position:fixed;inset:0;background:#ff1e00;mix-blend-mode:multiply;pointer-events:none;display:none;z-index:50}
@@ -129,7 +133,7 @@ body.night #red{display:block}
 
 <div id="search" class="glass pop hide">
   <h3>Find something in the sky</h3>
-  <input type="search" id="q" placeholder="Jupiter, Sirius, Orion, ISS, M31…" autocomplete="off">
+  <input type="search" id="q" placeholder="Jupiter, Sirius, Orion, ISS, Titan, M31…" autocomplete="off">
   <ul id="results" class="list"></ul>
 </div>
 
@@ -151,11 +155,12 @@ body.night #red{display:block}
   <button class="tg" data-k="dso">Galaxies, nebulae &amp; clusters<i></i></button>
   <button class="tg" data-k="sats">Satellites &amp; space stations<i></i></button>
   <button class="tg" data-k="ground">Ground<i></i></button>
+  <button class="tg" data-k="weather">Cloud forecast (sends rough location to Open-Meteo)<i></i></button>
   <button class="tg" data-k="night">Red night-vision mode<i></i></button>
   <h3 style="margin-top:14px">Compass</h3>
   <div class="note" id="alignNote"></div>
   <div class="row"><button class="pill" id="bResetAlign">Reset alignment</button><button class="pill" id="bShowTips">Show tips</button></div>
-  <p class="note" style="margin-top:14px">Star data: HYG Database (CC BY-SA 4.0). Constellation figures and pictures: Stellarium (CC BY-SA 4.0, Free Art License). Satellite orbits: CelesTrak.</p>
+  <p class="note" style="margin-top:14px">Star data: HYG Database (CC BY-SA 4.0). Constellation figures and pictures: Stellarium (CC BY-SA 4.0, Free Art License). Satellite orbits: CelesTrak. Cloud forecast: Open-Meteo (CC BY 4.0).</p>
 </div>
 
 <div id="start" class="overlay">
@@ -164,7 +169,7 @@ body.night #red{display:block}
     <p>Hold your phone up and the map follows. Tap any star, planet, satellite or the Moon to learn what it is.</p>
     <button class="btn" id="bGo">Start pointing</button>
     <button class="btn ghost" id="bDrag">Explore by dragging</button>
-    <p class="note" style="margin:14px 0 0">Needs motion sensors and your location. Nothing leaves your phone.</p>
+    <p class="note" style="margin:14px 0 0">Needs motion sensors and your location. Your location stays on your phone, except a rounded version (about 10 km) sent to Open-Meteo for the cloud forecast. You can turn that off in settings.</p>
   </div>
 </div>
 
@@ -209,7 +214,7 @@ function guessLoc() {
   return { lat: south ? -33 : 40, lon: Math.round(-new Date().getTimezoneOffset() / 4), guessed: true };
 }
 let loc = store.get('loc', null) || guessLoc();
-const show = Object.assign({ lines: true, art: true, cnames: true, labels: true, dso: true, sats: true, ground: true, night: false }, store.get('show', {}));
+const show = Object.assign({ lines: true, art: true, cnames: true, labels: true, dso: true, sats: true, ground: true, weather: true, night: false }, store.get('show', {}));
 let timeShift = 0;
 
 // ---------- data ----------
@@ -224,6 +229,8 @@ async function load() {
   mes = d.messier.map(m => ({ kind: 'dso', ra: m[0], dec: m[1], mag: m[2], n: m[3], name: m[4], type: m[5], con: m[6], ngc: m[7], size: m[8] }));
   Object.assign(CN, d.cnames);
   ART = d.art || {};
+  MOONFIT = d.moons || null;
+  if (MOONFIT) for (const pl of ['jupiter', 'saturn']) for (const name of Object.keys(MOONFIT[pl].moons)) moonObjs.push({ kind: 'pmoon', name, planet: pl });
   cons = Object.entries(d.lines).map(([ab, chains]) => {
     const segs = [], set = new Set();
     for (const ch of chains) for (let k = 0; k + 1 < ch.length; k++) {
@@ -238,7 +245,7 @@ async function load() {
 }
 function now() { return Date.now() + timeShift; }
 function precess(ms) {
-  const P = A.precMatrix(A.cenOf(A.jdOf(ms)));
+  const P = PREC = A.precMatrix(A.cenOf(A.jdOf(ms)));
   S.forEach(s => { s.v = A.mul(P, A.radec2v(s.ra, s.dec)); });
   mes.forEach(m => { m.v = A.mul(P, A.radec2v(m.ra, m.dec)); });
   SHOWERS.forEach(m => { m.v = A.mul(P, A.radec2v(m.ra, m.dec)); });
@@ -333,6 +340,147 @@ function passes(s, from, hours = 24) {
   }
   if (cur) out.push(cur);
   return out.filter(p => p.vis);
+}
+
+// ---------- planets up close: moons, Jupiter's bands, Saturn's rings ----------
+const AU_KM = 149597870.7;
+const PRAD = { mercury: 2440, venus: 6052, mars: 3390, jupiter: 71492, saturn: 60268, uranus: 25559, neptune: 24764 };
+const PPOLE = { jupiter: [268.057, 64.495], saturn: [40.589, 83.537] };
+let MOONFIT = null, PREC = null;
+const moonObjs = [];
+const MOON_INFO = {
+  Io: ['3,643 km', 5.0, 'Galileo Galilei, 1610', 'The most volcanic place in the solar system, with hundreds of active volcanoes.'],
+  Europa: ['3,122 km', 5.3, 'Galileo Galilei, 1610', 'Its icy crust hides a global ocean of salty water, one of the best places to look for life beyond Earth.'],
+  Ganymede: ['5,268 km', 4.6, 'Galileo Galilei, 1610', 'The largest moon in the solar system, bigger than the planet Mercury.'],
+  Callisto: ['4,821 km', 5.7, 'Galileo Galilei, 1610', 'One of the most heavily cratered surfaces known.'],
+  Titan: ['5,149 km', 8.4, 'Christiaan Huygens, 1655', 'The only moon with a thick atmosphere. It has lakes and rivers of liquid methane.'],
+  Rhea: ['1,527 km', 9.7, 'Giovanni Cassini, 1672', 'Saturn\'s second-largest moon, an icy ball covered in craters.'],
+  Iapetus: ['1,469 km', 10.5, 'Giovanni Cassini, 1671', 'One side is dark as coal and the other bright as snow, so it looks much brighter when it is west of Saturn than when it is east.'],
+  Dione: ['1,123 km', 10.4, 'Giovanni Cassini, 1684', 'Bright ice cliffs streak its trailing side.'],
+  Tethys: ['1,062 km', 10.2, 'Giovanni Cassini, 1684', 'Made almost entirely of water ice, with a huge crater called Odysseus.'],
+  Enceladus: ['504 km', 11.7, 'William Herschel, 1789', 'Geysers of ice spray out of cracks near its south pole from a hidden ocean.']
+};
+const moonsOf = id => moonObjs.filter(m => m.planet === id);
+function planetAxes(b) {
+  const pole = A.unit(A.mul(PREC, A.radec2v(...PPOLE[b.id]))), v = b.v;
+  const np = A.unit(pole.map((x, i) => x - v[i] * dot(pole, v)));
+  return { pole, np, wp: cross(v, np) };
+}
+function updateMoons(t) {
+  if (!MOONFIT || !PREC) return;
+  const d = A.jdOf(t) - 2451545;
+  for (const m of moonObjs) {
+    const b = bodies.find(x => x.id === m.planet); if (!b) continue;
+    const F = MOONFIT[m.planet], [n, e1, nn, c, cr] = F.moons[m.name];
+    const ph = nn * d, th = c[0] + c[1] * d + c[2] * Math.sin(ph) + c[3] * Math.cos(ph);
+    const r = (cr[0] + cr[1] * Math.sin(ph) + cr[2] * Math.cos(ph)) * F.R, e2 = cross(n, e1);
+    const off = A.mul(PREC, e1.map((x, i) => (x * Math.cos(th) + e2[i] * Math.sin(th)) * r)); // km, equator of date
+    const dist = b.au * AU_KM;
+    m.v = A.unit(b.v.map((x, i) => x * dist + off[i]));
+    const along = dot(off, b.v), proj = Math.sqrt(Math.max(0, dot(off, off) - along * along)) / F.R;
+    m.behind = along > 0; m.over = proj < 1; m.hidden = m.behind && m.over;
+    const E = A.unit(cross([0, 0, 1], b.v)), N = cross(b.v, E);
+    m.east = dot(off, E) / dist * R2D * 60; m.north = dot(off, N) / dist * R2D * 60; // arcminutes
+    m.period = 2 * Math.PI / c[1]; m.host = b;
+  }
+}
+const diskPx = b => (PRAD[b.id] || 0) / (b.au * AU_KM) * R2D * pxPerDeg();
+function screenAngle3(v, dir) { const p = project(v), q = project(A.unit(v.map((x, i) => x + dir[i] * 1e-6))); return Math.atan2(q[1] - p[1], q[0] - p[0]); }
+function drawJupiter(p, b, R) {
+  const g = planetAxes(b), ang = screenAngle3(b.v, g.wp);
+  ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(ang);
+  ctx.beginPath(); ctx.ellipse(0, 0, R, R * 0.935, 0, 0, 7); ctx.clip();
+  ctx.fillStyle = '#eddcbc'; ctx.fillRect(-R, -R, 2 * R, 2 * R);
+  ctx.fillStyle = 'rgba(160,110,75,.6)';
+  ctx.fillRect(-R, -0.34 * R, 2 * R, 0.17 * R); ctx.fillRect(-R, 0.12 * R, 2 * R, 0.17 * R);
+  ctx.fillStyle = 'rgba(160,110,75,.25)'; ctx.fillRect(-R, -0.62 * R, 2 * R, 0.1 * R); ctx.fillRect(-R, 0.5 * R, 2 * R, 0.1 * R);
+  const g2 = ctx.createRadialGradient(0, 0, R * 0.5, 0, 0, R); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, 'rgba(0,0,0,.35)');
+  ctx.fillStyle = g2; ctx.fillRect(-R, -R, 2 * R, 2 * R);
+  ctx.restore();
+}
+function drawSaturn(p, b, R) {
+  const g = planetAxes(b), dist = b.au * AU_KM, q = cross(g.pole, g.wp);
+  const ring = (km, back) => {
+    const pts = [];
+    for (let k = 0; k <= 72; k++) {
+      const a = k / 72 * 2 * Math.PI, dir = g.wp.map((x, i) => x * Math.cos(a) + q[i] * Math.sin(a));
+      pts.push(project(A.unit(b.v.map((x, i) => x + dir[i] * km / dist))));
+    }
+    return pts;
+  };
+  const outer = ring(136775), inner = ring(92000);
+  const path = () => { ctx.beginPath(); outer.forEach((t, i) => i ? ctx.lineTo(t[0], t[1]) : ctx.moveTo(t[0], t[1])); ctx.closePath(); inner.forEach((t, i) => i ? ctx.lineTo(t[0], t[1]) : ctx.moveTo(t[0], t[1])); ctx.closePath(); };
+  ctx.fillStyle = 'rgba(225,205,155,.8)'; path(); ctx.fill('evenodd');
+  // the globe
+  const ang = screenAngle3(b.v, g.wp);
+  ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(ang);
+  ctx.beginPath(); ctx.ellipse(0, 0, R, R * 0.9, 0, 0, 7); ctx.clip();
+  ctx.fillStyle = '#ecd9a2'; ctx.fillRect(-R, -R, 2 * R, 2 * R);
+  ctx.fillStyle = 'rgba(170,135,80,.4)'; ctx.fillRect(-R, -0.3 * R, 2 * R, 0.14 * R); ctx.fillRect(-R, 0.2 * R, 2 * R, 0.12 * R);
+  const g2 = ctx.createRadialGradient(0, 0, R * 0.5, 0, 0, R); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, 'rgba(0,0,0,.35)');
+  ctx.fillStyle = g2; ctx.fillRect(-R, -R, 2 * R, 2 * R);
+  ctx.restore();
+  // the half of the rings nearer to us passes in front of the globe
+  const front = dot(q, b.v) < 0 ? 1 : -1, mid = project(A.unit(b.v.map((x, i) => x + q[i] * front * 136775 / dist)));
+  const ux = Math.cos(ang), uy = Math.sin(ang), side = Math.sign((mid[0] - p[0]) * -uy + (mid[1] - p[1]) * ux) || 1, big = 4 * (W + H);
+  ctx.save(); ctx.beginPath();
+  ctx.moveTo(p[0] - ux * big, p[1] - uy * big); ctx.lineTo(p[0] + ux * big, p[1] + uy * big);
+  ctx.lineTo(p[0] + ux * big - uy * big * side, p[1] + uy * big + ux * big * side); ctx.lineTo(p[0] - ux * big - uy * big * side, p[1] - uy * big + ux * big * side);
+  ctx.closePath(); ctx.clip();
+  ctx.fillStyle = 'rgba(225,205,155,.85)'; path(); ctx.fill('evenodd');
+  ctx.restore();
+}
+function zoomToMoons(o) {
+  const ms = moonsOf(o.id).filter(m => m.v && m.name !== 'Iapetus');
+  const sep = Math.max(o.id === 'saturn' ? 1 : 2, ...ms.map(m => Math.hypot(m.east, m.north)));
+  if (sensorMode) { setSensor(false); toast('Switched to drag mode for a steady close-up'); }
+  const h = A.altaz(A.mul(M, o.v)); view.az = h.az; view.alt = h.alt;
+  setFov(Math.max(0.08, 3.6 * sep / 60));
+  $('sheet').classList.remove('open');
+}
+
+// ---------- clouds (Open-Meteo) ----------
+let clouds = store.get('clouds', null), cloudBusy = false;
+async function ensureClouds() {
+  if (!show.weather || cloudBusy) return false;
+  const la = Math.round(loc.lat * 10) / 10, lo = Math.round(loc.lon * 10) / 10;
+  if (clouds && clouds.la === la && clouds.lo === lo && Date.now() - clouds.at < 3600e3) return false;
+  cloudBusy = true;
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=cloud_cover,precipitation_probability&timeformat=unixtime&forecast_days=3&timezone=GMT`);
+    if (!r.ok) throw new Error('http');
+    const h = (await r.json()).hourly;
+    if (!h || !Array.isArray(h.time) || !Array.isArray(h.cloud_cover)) throw new Error('shape');
+    const num = x => Number.isFinite(+x) ? +x : null;
+    clouds = { la, lo, at: Date.now(), t: h.time.map(x => +x * 1000), c: h.cloud_cover.map(num), p: (h.precipitation_probability || []).map(num) };
+    store.set('clouds', clouds);
+    return true;
+  } catch (e) { return false; } finally { cloudBusy = false; }
+}
+function cloudHTML(T) {
+  if (!show.weather) return '<p class="note">Cloud forecast is off. Turn it on in settings.</p>';
+  const la = Math.round(loc.lat * 10) / 10, lo = Math.round(loc.lon * 10) / 10;
+  const ok = clouds && Math.abs(clouds.la - la) < 0.3 && Math.abs(clouds.lo - lo) < 0.3;
+  const hrs = ok ? clouds.t.map((t, i) => ({ t, c: clouds.c[i], p: clouds.p[i] })).filter(h => h.c != null && h.t >= T.wStart - 36e5 && h.t <= T.wEnd) : [];
+  if (!hrs.length) return `<p class="note">${cloudBusy ? 'Getting the cloud forecast…' : 'Cloud forecast needs internet. Open Tonight again once you have signal.'}</p>`;
+  hrs.forEach(h => { h.dark = A.altaz(A.mul(A.enuMatrix(h.t, loc.lat, loc.lon), A.sunVec(h.t))).alt < -12; });
+  const dark = hrs.filter(h => h.dark).length ? hrs.filter(h => h.dark) : hrs;
+  const avg = dark.reduce((s, h) => s + h.c, 0) / dark.length;
+  const verdict = avg < 20 ? 'Clear skies forecast: a great night to look.' : avg < 45 ? 'Partly cloudy: there should be clear gaps.' : avg < 75 ? 'Mostly cloudy: you may catch a few gaps.' : 'Cloudy: probably not a night for stargazing.';
+  let extra = '';
+  if (avg >= 20 && dark.length >= 2) {
+    let bi = 0, bv = 1e9;
+    for (let i = 0; i + 1 < dark.length; i++) { const v = (dark[i].c + dark[i + 1].c) / 2; if (v < bv) { bv = v; bi = i; } }
+    if (bv < avg - 10) extra += `Clearest around ${fmtT(dark[bi].t)}–${fmtT(dark[bi + 1].t + 36e5)} (${Math.round(bv)}% cloud). `;
+  }
+  const wet = dark.filter(h => h.p != null && h.p >= 50);
+  if (wet.length) extra += `Rain or snow is likely around ${fmtT(wet[0].t)} (${Math.round(wet[0].p)}%). `;
+  const ageMin = Math.round((Date.now() - clouds.at) / 60000);
+  const age = ageMin < 2 ? 'just now' : ageMin < 120 ? `${ageMin} min ago` : `${Math.round(ageMin / 60)} hours ago`;
+  const bars = hrs.map((h, i) => `<div><i style="background:linear-gradient(to bottom,rgba(205,212,228,.75) ${h.c}%,rgba(124,196,255,${h.dark ? .45 : .2}) ${h.c}%)" title="${fmtT(h.t)}: ${Math.round(h.c)}% cloud"></i>${i % 2 ? '&nbsp;' : esc(new Date(h.t).toLocaleTimeString([], { hour: 'numeric' }).replace(/\s?([AP])M/i, (m, a) => a.toLowerCase()))}</div>`).join('');
+  return `<p class="verdict">${esc(verdict)}</p>${extra ? `<p class="note" style="margin:2px 0 0">${esc(extra)}</p>` : ''}
+    <div class="cl" aria-label="Cloud cover by hour">${bars}</div>
+    <p class="note" style="margin:0">Grey is cloud, blue is clear sky. Forecast by Open-Meteo, updated ${age}.</p>`;
 }
 
 // ---------- view ----------
@@ -546,7 +694,7 @@ function frame() {
   if (!S.length) return;
   const t = now();
   if (Math.abs(t - lastPrec) > 864e5 * 30) precess(t);
-  if (Math.abs(t - lastBodies) > 2000) { bodies = A.bodies(t, loc.lat, loc.lon); lastBodies = t; }
+  if (Math.abs(t - lastBodies) > 2000) { bodies = A.bodies(t, loc.lat, loc.lon); lastBodies = t; updateMoons(t); }
   M = A.enuMatrix(t, loc.lat, loc.lon);
   if (show.sats && Math.abs(t - lastSat) > 100) { updateSats(t); lastSat = t; }
 
@@ -618,7 +766,7 @@ function frame() {
   for (let i = 0; i < S.length; i++) {
     const s = S[i]; if (s.mag > limit) continue;
     const p = project(s.v); if (!onScreen(p, 10)) continue;
-    const r = Math.max(0.7, (limit + 1.2 - s.mag) * 0.62) * zoomBoost;
+    const r = Math.min(7, Math.max(0.7, (limit + 1.2 - s.mag) * 0.62) * zoomBoost);
     const c = bvRGB(s.bv);
     const al = Math.min(1, 0.35 + (limit - s.mag) * 0.3) * starFade;
     if (s.mag < 1.6) {
@@ -661,12 +809,33 @@ function frame() {
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r * 4, 0, 7); ctx.fill();
       ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
     } else {
-      const r = Math.max(2.5, (4 - b.mag) * 0.9) * zoomBoost;
-      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
-      if (b.id === 'saturn') { ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(p[0], p[1], r * 2.2, r * 0.8, -0.4, 0, 7); ctx.stroke(); }
+      const dotR = Math.min(9, Math.max(2.5, (4 - b.mag) * 0.9) * zoomBoost), dk = diskPx(b);
+      if (b.id === 'jupiter' && dk > dotR) drawJupiter(p, b, dk);
+      else if (b.id === 'saturn' && dk * 1.6 > dotR) drawSaturn(p, b, dk);
+      else {
+        const r = Math.max(dotR, dk);
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
+        if (b.id === 'saturn') { ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(p[0], p[1], r * 2.2, r * 0.8, -0.4, 0, 7); ctx.stroke(); }
+      }
     }
-    label(b.name, p[0] + 12, p[1] + 4, '#ffcf8a', 14, 90, 700);
+    const lx = Math.max(12, (b.kind === 'planet' ? diskPx(b) * (b.id === 'saturn' ? 2.3 : 1) : 0) + 6);
+    label(b.name, p[0] + lx, p[1] + 4, '#ffcf8a', 14, 90, 700);
     hits.push({ x: p[0], y: p[1], o: b, pri: 20 });
+  }
+  // moons of Jupiter and Saturn, once zoomed in enough to split them from the planet
+  for (const m of moonObjs) {
+    if (!m.v || m.hidden) continue;
+    const pp = project(m.host.v); if (!onScreen(pp, 400)) continue;
+    const q = project(m.v); if (!onScreen(q, 10)) continue;
+    const sep = Math.hypot(q[0] - pp[0], q[1] - pp[1]), dk = diskPx(m.host);
+    if (!m.over && sep < dk + 5) continue;
+    if (m.over && dk < 6) continue;
+    const big = m.planet === 'jupiter' || m.name === 'Titan';
+    ctx.fillStyle = m.over ? 'rgba(60,50,40,.9)' : '#f6f1e3';
+    ctx.beginPath(); ctx.arc(q[0], q[1], big ? 2.4 : 1.7, 0, 7); ctx.fill();
+    if (m.over) { ctx.strokeStyle = '#f6f1e3'; ctx.lineWidth = 1; ctx.stroke(); }
+    if (sep > 18) label(m.name, q[0] + 5, q[1] - 6, 'rgba(255,207,138,.9)', 12, 70);
+    hits.push({ x: q[0], y: q[1], o: m, pri: 15 });
   }
   // satellites
   if (show.sats) for (const s of sats) {
@@ -756,7 +925,7 @@ function drawSelected() {
   if (!selected.v) return;
   const p = project(selected.v);
   if (onScreen(p, -30)) {
-    if (selected.kind !== 'con') { ctx.strokeStyle = '#7cc4ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0], p[1], 16, 0, 7); ctx.stroke(); }
+    if (selected.kind !== 'con') { const rr = selected.kind === 'planet' ? Math.max(16, diskPx(selected) * (selected.id === 'saturn' ? 2.4 : 1) + 6) : selected.kind === 'pmoon' ? 9 : 16; ctx.strokeStyle = '#7cc4ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0], p[1], rr, 0, 7); ctx.stroke(); }
     return;
   }
   // off screen: arrow toward it
@@ -815,6 +984,7 @@ $('bAlignCancel').addEventListener('click', endAlign);
 
 // ---------- info ----------
 function titleOf(o) {
+  if (o.kind === 'pmoon') return o.name;
   if (o.kind === 'star') return o.name || o.des || ('HIP ' + o.hip);
   if (o.kind === 'dso') return o.name || `M${o.n}`;
   return o.name;
@@ -943,6 +1113,7 @@ function infoHTML(o) {
       <p><b>${esc(vis.pos)}.</b> ${esc(vis.when)}${o.kind === 'moon' ? ' (approx.)' : ''}.</p>
       <p>${PLANET_FACTS[o.id]}</p>
       <div class="facts">${extra}</div>
+      ${moonList(o)}
       <p class="note">RA ${raStr(vis.rd.ra)}, Dec ${decStr(vis.rd.dec)}</p>
       ${o.kind === 'sun' ? '' : alignBtn(o, vis.alt)}`;
   }
@@ -972,6 +1143,16 @@ function infoHTML(o) {
       <p>Meteors seem to fly out from this point. Look about 40° away from it, somewhere dark, after your eyes adjust for 20 minutes. The best hours are usually after midnight.</p>
       <div class="facts">${fact('At best', `up to ~${o.zhr} per hour`)}${fact('Debris from', esc(o.parent))}</div>`;
   }
+  if (o.kind === 'pmoon') {
+    const I = MOON_INFO[o.name] || ['—', 0, '—', ''], host = o.host;
+    const where = !o.v ? '' : o.hidden ? `Hidden behind ${host.name} right now.` : o.over ? `Crossing in front of ${host.name} right now.` : `${moonPos(o)}.`;
+    const see = o.planet === 'jupiter' ? 'Steady binoculars show it as a tiny star beside Jupiter.' : o.name === 'Titan' ? 'A small telescope shows it.' : 'You need a telescope to see it.';
+    return `<h2>${esc(o.name)}</h2><div class="sub">Moon of ${esc(host.name)}</div>
+      <p><b>${esc(where)}</b> ${esc(see)}</p>
+      <p>${esc(I[3])}</p>
+      <div class="facts">${fact('Size', esc(I[0]) + ' across')}${fact('One orbit', nf(o.period, o.period < 10 ? 1 : 0) + ' days')}${fact('Brightness', 'about mag ' + nf(I[1], 1))}${fact('Discovered', esc(I[2]))}</div>
+      <button class="cta" data-zoom="1">Zoom in on ${esc(host.name)}'s moons</button>`;
+  }
   if (o.kind === 'sat') {
     const st = o.st;
     const ps = passes(o, now(), 24);
@@ -989,6 +1170,17 @@ function infoHTML(o) {
   }
   return '';
 }
+function moonPos(m) {
+  const d = Math.hypot(m.east, m.north), ew = m.east > 0 ? 'east' : 'west', ns = m.north > 0 ? 'north' : 'south';
+  const dir = Math.abs(m.north) > Math.abs(m.east) * 0.6 ? (Math.abs(m.east) > Math.abs(m.north) * 0.6 ? ns + ew : ns) : ew;
+  return `${nf(d, d < 1 ? 2 : 1)}′ ${dir} of ${m.host.name}`;
+}
+function moonList(o) {
+  const ms = moonsOf(o.id).filter(m => m.v); if (!ms.length) return '';
+  const rows = ms.map(m => `${esc(m.name)}: ${m.hidden ? 'hidden behind the planet' : m.over ? 'crossing in front of the planet' : esc(moonPos(m).replace(' of ' + o.name, ''))}`);
+  return `<p><b>Moons right now</b> <span class="note">(1′ is 1/30 of the Moon's width)</span><br>${rows.join('<br>')}</p>
+    <button class="cta" data-zoom="1">Zoom in to see ${esc(o.name)}'s moons</button>`;
+}
 function moonPhase(o) {
   const pct = Math.round(o.illum * 100);
   return pct < 3 ? 'New Moon' : pct > 97 ? 'Full Moon' : pct >= 47 && pct <= 53 ? (o.waxing ? 'First quarter' : 'Last quarter') : (o.waxing ? 'Waxing ' : 'Waning ') + (pct < 50 ? 'crescent' : 'gibbous');
@@ -996,6 +1188,7 @@ function moonPhase(o) {
 function renderInfo() {
   $('info').innerHTML = infoHTML(selected);
   const b = $('info').querySelector('[data-align]'); if (b) b.addEventListener('click', () => beginAlign(selected));
+  const z = $('info').querySelector('[data-zoom]'); if (z) z.addEventListener('click', () => zoomToMoons(selected.kind === 'pmoon' ? selected.host : selected));
 }
 function select(o, center) {
   selected = o;
@@ -1051,7 +1244,7 @@ function up(e) {
 cv.addEventListener('pointerup', up);
 cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); drag = null; pinch0 = null; });
 cv.addEventListener('wheel', e => { e.preventDefault(); const k = Math.exp(e.deltaY * 0.0012); if (camOn) setCamFov(camFov * k); else setFov(fov * k); }, { passive: false });
-function setFov(f) { fov = Math.max(8, Math.min(130, f)); }
+function setFov(f) { fov = Math.max(0.08, Math.min(130, f)); }
 function setCamFov(f) { camFov = Math.max(20, Math.min(120, f)); store.set('camFov', camFov); }
 function zoom(k) { if (camOn) setCamFov(camFov * k); else setFov(fov * k); }
 function tap(x, y) {
@@ -1143,6 +1336,7 @@ function searchIndex() {
   cons.forEach(c => items.push({ t: c.name, s: `Constellation${c.eng && c.eng !== c.name ? ' · ' + c.eng : ''}`, o: c, k: c.eng }));
   mes.forEach(m => items.push({ t: m.name || `M${m.n}`, s: `M${m.n} · ${m.type}`, o: m, k: `M${m.n} ${m.ngc}` }));
   SHOWERS.forEach(m => items.push({ t: m.name, s: 'Meteor shower', o: m }));
+  moonObjs.forEach(m => items.push({ t: m.name, s: 'Moon of ' + (m.planet === 'jupiter' ? 'Jupiter' : 'Saturn'), o: m }));
   sats.filter(s => !s.big).forEach(s => items.push({ t: s.name, s: 'Satellite', o: s, k: s.raw }));
   return items;
 }
@@ -1207,12 +1401,13 @@ function computeTonight() {
   for (const m of activeShowers(t0)) items.showers.push({ o: m, d: showerDays(m, t0) });
   for (const s of sats.filter(s => s.big)) for (const p of passes(s, t0, 24).slice(0, 3)) items.sats.push({ o: s, p });
   items.sats.sort((a, b) => a.p.start - b.p.start);
-  return { t0, sunset, sunrise, darkStart, darkEnd, nowAlt, items };
+  return { t0, sunset, sunrise, darkStart, darkEnd, nowAlt, items, wStart, wEnd };
 }
 function renderTonight() {
   if (!S.length) return;
   if (!tonightCache || Math.abs(now() - tonightCache.t0) > 10 * 60000) tonightCache = computeTonight();
   const T = tonightCache, I = T.items, el = $('tonight');
+  const cloudJob = show.weather ? ensureClouds() : null;
   const hm = ms => ms ? fmtT(ms) : '—';
   const bestTxt = m => (Math.abs(m.t - now()) < 20 * 60000 ? 'Best now' : 'Best ' + fmtT(m.t)) + `, ${nf(m.alt)}° up ${dirShort(m.az)}`;
   const rows = [], groups = [];
@@ -1226,12 +1421,16 @@ function renderTonight() {
   const satNote = !sats.length ? '<p class="note">Satellite data isn\'t available yet, so space station passes are missing.</p>' : '';
   el.innerHTML = `<h3>Tonight from ${nf(Math.abs(loc.lat), 1)}°${loc.lat >= 0 ? 'N' : 'S'}</h3>
     <div class="sun"><div><b>${T.sunset ? hm(T.sunset) : T.nowAlt > 0 ? '—' : 'Down'}</b>Sunset</div><div><b>${T.darkStart && T.darkEnd ? hm(T.darkStart) + '–' + hm(T.darkEnd) : 'No full dark'}</b>Darkest sky</div><div><b>${hm(T.sunrise)}</b>Sunrise</div></div>
+    <div id="cloudBox">${cloudHTML(T)}</div>
     ${rows.length ? '' : '<p class="note">Nothing bright is well placed tonight.</p>'}
     <ul class="list" id="tonightList"></ul>${satNote}`;
   const ul = $('tonightList');
   listInto(ul, rows);
   // headings between groups
   [...groups].reverse().forEach(g => { const li = ul.children[g.start]; if (li) li.insertAdjacentHTML('beforebegin', `<li><h4>${esc(g.title)}</h4></li>`); });
+  if (cloudJob) {
+    cloudJob.then(() => { if (!$('tonight').classList.contains('hide') && $('cloudBox')) $('cloudBox').innerHTML = cloudHTML(tonightCache); });
+  }
 }
 
 // toast
