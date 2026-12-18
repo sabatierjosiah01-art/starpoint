@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Starpoint</title>
+<meta name="claude:search" content="A sky map app: point a phone at the night sky and the map follows, then tap any star, planet, the Moon or a deep-sky object to read about it. Without motion sensors you drag to look around and pinch to zoom. Dark star chart with constellation lines, labels, search, and a red night-vision mode. Similar to SkyView, Star Walk or a planetarium app.">
+<meta name="theme-color" content="#060b1a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#060b1a;--panel:rgba(14,22,44,.86);--line:rgba(160,190,255,.18);--ink:#e9eefc;--dim:#9aa8c7;--acc:#7cc4ff;--warm:#ffcf8a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,-apple-system,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block}
+body.camera #cam{display:block}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.glass{background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line)}
+#top{position:fixed;top:0;left:0;right:0;display:flex;align-items:flex-start;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 12px) 0 calc(env(safe-area-inset-left) + 12px);pointer-events:none}
+#brand{flex:1;pointer-events:auto}
+#brand h1{margin:0;font-size:20px;font-weight:800;letter-spacing:-.01em;line-height:1.1}
+#where{font-size:13px;color:var(--dim)}
+.ib{pointer-events:auto;width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
+.ib svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ib.on{color:var(--bg);background:var(--acc)}
+#side{position:fixed;right:calc(env(safe-area-inset-right) + 12px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px}
+#mode{position:fixed;left:calc(env(safe-area-inset-left) + 12px);top:calc(env(safe-area-inset-top) + 62px);font-size:13px;padding:8px 12px;border-radius:999px;color:var(--dim);pointer-events:none}
+#aim{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 14px);transform:translateX(-50%);padding:10px 16px;border-radius:999px;font-weight:600;font-size:15px;display:none;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
+#aim span{color:var(--dim);font-weight:400}
+#sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;border-radius:22px 22px 0 0;padding:18px 20px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease;max-height:62vh;overflow:auto;touch-action:pan-y;-webkit-user-select:text;user-select:text}
+#sheet.open{transform:none}
+#sheet .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:-6px auto 12px}
+#sheet h2{margin:0;font-size:30px;line-height:1.05;font-weight:800;letter-spacing:-.02em;padding-right:44px}
+#sheet .sub{color:var(--dim);margin:4px 0 12px;font-size:15px}
+#sheet .close{position:absolute;right:12px;top:12px}
+#sheet p{margin:10px 0;font-size:16px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin:12px 0}
+.facts div{border-top:1px solid var(--line);padding-top:6px}
+.facts b{display:block;font-size:13px;font-weight:600;color:var(--dim)}
+.facts span{font-size:17px;font-weight:600}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.note{font-size:13px;color:var(--dim)}
+.warn{color:#ffb4a8;font-weight:600}
+#start{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 120%,rgba(40,70,140,.5),rgba(6,11,26,.92) 70%)}
+#start .card{max-width:420px;padding:28px;border-radius:24px;text-align:left}
+#start h2{font-size:40px;line-height:1.05;margin:0 0 10px;font-weight:800;letter-spacing:-.02em}
+#start p{color:var(--dim);margin:0 0 18px}
+.btn{display:block;width:100%;min-height:52px;border-radius:14px;font-weight:800;font-size:17px;background:var(--acc);color:#061024;margin-top:10px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:600}
+#start.hide,#panel.hide,#search.hide{display:none}
+#panel,#search{position:fixed;top:calc(env(safe-area-inset-top) + 64px);right:calc(env(safe-area-inset-right) + 12px);left:calc(env(safe-area-inset-left) + 12px);margin-left:auto;max-width:380px;border-radius:20px;padding:16px;max-height:calc(100% - 140px);overflow:auto;touch-action:pan-y}
+#panel h3,#search h3{margin:0 0 8px;font-size:15px;color:var(--dim);font-weight:600}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
+.row label{flex:1 1 120px;font-size:14px;color:var(--dim)}
+input[type=number],input[type=search]{font:inherit;font-size:16px;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-height:44px;-webkit-user-select:text;user-select:text}
+.pill{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);font-size:14px;font-weight:600}
+.pill.on{background:var(--acc);color:#061024;border-color:var(--acc)}
+.tg{display:flex;justify-content:space-between;align-items:center;min-height:44px;width:100%;border-top:1px solid var(--line);font-size:15px;text-align:left}
+.tg i{width:42px;height:24px;border-radius:12px;background:rgba(255,255,255,.15);position:relative;flex:none}
+.tg i::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.tg.on i{background:var(--acc)}.tg.on i::after{left:21px}
+#results{list-style:none;margin:8px 0 0;padding:0}
+#results li button{display:flex;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:8px 4px;border-top:1px solid var(--line);text-align:left;font-size:15px}
+#results small{color:var(--dim);font-size:13px;text-align:right}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 70px);transform:translateX(-50%);padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#toast.show{opacity:1}
+#red{position:fixed;inset:0;background:#ff1e00;mix-blend-mode:multiply;pointer-events:none;display:none;z-index:50}
+body.night #red{display:block}
+#loading{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--dim);font-size:14px}
+@media (prefers-reduced-motion:reduce){#sheet,#toast,.tg i::after{transition:none}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="sky" aria-label="Sky map. Tap a star or planet for details."></canvas>
+<div id="loading">Loading 2,874 stars…</div>
+
+<div id="top">
+  <div id="brand"><h1>Starpoint</h1><div id="where">Locating…</div></div>
+  <button class="ib glass" id="bSearch" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+  <button class="ib glass" id="bSet" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+</div>
+
+<div id="side">
+  <button class="ib glass" id="bSensor" aria-label="Point phone mode"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
+  <button class="ib glass" id="bCam" aria-label="Camera view"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+  <button class="ib glass" id="bIn" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="ib glass" id="bOut" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+</div>
+
+<div id="mode" class="glass">Drag to look around</div>
+<button id="aim" class="glass"></button>
+
+<section id="sheet" class="glass" aria-live="polite">
+  <div class="grab"></div>
+  <button class="ib close" id="bClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div id="info"></div>
+</section>
+
+<div id="search" class="glass hide">
+  <h3>Find something in the sky</h3>
+  <input type="search" id="q" placeholder="Jupiter, Sirius, Orion, M31…" autocomplete="off">
+  <ul id="results"></ul>
+</div>
+
+<div id="panel" class="glass hide">
+  <h3>Your location</h3>
+  <div class="row"><label for="lat">Latitude (°N)</label><label for="lon">Longitude (°E)</label></div>
+  <div class="row"><input type="number" id="lat" step="0.01" min="-90" max="90"><input type="number" id="lon" step="0.01" min="-180" max="180"></div>
+  <div class="row"><button class="pill" id="bGeo">Use my location</button><button class="pill" id="bApply">Save</button></div>
+  <h3 style="margin-top:14px">Time</h3>
+  <div class="row" id="timeRow"><button class="pill" data-t="-86400000">−1 day</button><button class="pill" data-t="-3600000">−1 h</button><button class="pill" data-t="0">Now</button><button class="pill" data-t="3600000">+1 h</button><button class="pill" data-t="86400000">+1 day</button></div>
+  <div class="note" id="timeNote"></div>
+  <h3 style="margin-top:14px">Show</h3>
+  <button class="tg" data-k="lines">Constellation lines<i></i></button>
+  <button class="tg" data-k="cnames">Constellation names<i></i></button>
+  <button class="tg" data-k="labels">Star names<i></i></button>
+  <button class="tg" data-k="dso">Galaxies, nebulae &amp; clusters<i></i></button>
+  <button class="tg" data-k="ground">Ground<i></i></button>
+  <button class="tg" data-k="night">Red night-vision mode<i></i></button>
+</div>
+
+<div id="start">
+  <div class="card glass">
+    <h2>Point at the sky.<br>Tap a star.</h2>
+    <p>Hold your phone up and the map follows. Tap any star, planet or the Moon to learn what it is.</p>
+    <button class="btn" id="bGo">Start pointing</button>
+    <button class="btn ghost" id="bDrag">Explore by dragging</button>
+    <p class="note" style="margin:14px 0 0">Needs motion sensors and your location. Nothing leaves your phone.</p>
+  </div>
+</div>
+
+<div id="toast" class="glass"></div>
+<div id="red"></div>
+
+<script src="astro.js"></script>
+<script>
+{
+const A = window.Astro, D2R = A.D2R, R2D = A.R2D;
+const $ = id => document.getElementById(id);
+const cv = $('sky'), ctx = cv.getContext('2d');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- settings ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('starpoint.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('starpoint.' + k, JSON.stringify(v)); } catch (e) {} }
+};
+function guessLoc() {
+  const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+  const south = /^(Australia|Antarctica)|Auckland|Sao_Paulo|Argentina|Santiago|Johannesburg|Lima|Montevideo|Fiji|Perth/.test(tz);
+  return { lat: south ? -33 : 40, lon: Math.round(-new Date().getTimezoneOffset() / 4), guessed: true };
+}
+let loc = store.get('loc', null) || guessLoc();
+const show = Object.assign({ lines: true, cnames: true, labels: true, dso: true, ground: true, night: false }, store.get('show', {}));
+let timeShift = 0;
+
+// ---------- data ----------
+let S = [], SV = null, mes = [], MV = null, cons = [], byHip = new Map(), bodies = [], selected = null;
+let lastPrec = 0;
+const CN = {};
+async function load() {
+  const r = await fetch('data.json');
+  const d = await r.json();
+  S = d.stars.map((s, i) => ({ kind: 'star', i, ra: s[0], dec: s[1], mag: s[2], bv: s[3], hip: s[4], name: s[5], des: s[6], spect: s[7], ly: s[8], abs: s[9], con: s[10], rank: i + 1 }));
+  S.forEach(s => s.hip && byHip.set(s.hip, s));
+  mes = d.messier.map(m => ({ kind: 'dso', ra: m[0], dec: m[1], mag: m[2], n: m[3], name: m[4], type: m[5], con: m[6], ngc: m[7], size: m[8] }));
+  Object.assign(CN, d.cnames);
+  cons = Object.entries(d.lines).map(([ab, chains]) => {
+    const segs = [], set = new Set();
+    for (const ch of chains) for (let k = 0; k + 1 < ch.length; k++) {
+      const a = byHip.get(ch[k]), b = byHip.get(ch[k + 1]);
+      if (a && b) { segs.push(a.i, b.i); set.add(a); set.add(b); }
+    }
+    const members = [...set];
+    return { kind: 'con', ab, name: (CN[ab] || [ab])[0], eng: (CN[ab] || ['', ''])[1], segs, members, bright: members.slice().sort((x, y) => x.mag - y.mag)[0] };
+  });
+  precess(now());
+}
+function now() { return Date.now() + timeShift; }
+function precess(ms) {
+  const P = A.precMatrix(A.cenOf(A.jdOf(ms)));
+  SV = new Float64Array(S.length * 3);
+  S.forEach((s, i) => { const v = A.mul(P, A.radec2v(s.ra, s.dec)); SV.set(v, i * 3); s.v = v; });
+  MV = mes.map(m => A.mul(P, A.radec2v(m.ra, m.dec)));
+  mes.forEach((m, i) => m.v = MV[i]);
+  cons.forEach(c => {
+    let x = 0, y = 0, z = 0; c.members.forEach(s => { x += s.v[0]; y += s.v[1]; z += s.v[2]; });
+    c.v = A.unit([x, y, z]);
+  });
+  lastPrec = ms;
+}
+
+// ---------- view ----------
+let W = 0, H = 0, DPR = 1, fov = 70;
+let sensorMode = false, gotSensor = false, azOffset = store.get('azOffset', 0);
+let view = { az: 180, alt: 35 };
+let basis = null, target = null; // {f,r,u} in ENU
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+}
+addEventListener('resize', resize); resize();
+
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function dragBasis() {
+  const a = view.az * D2R, h = view.alt * D2R;
+  const f = [Math.cos(h) * Math.sin(a), Math.cos(h) * Math.cos(a), Math.sin(h)];
+  const r = [Math.cos(a), -Math.sin(a), 0];
+  return { f, r, u: cross(r, f) };
+}
+function rotZ(v, deg) { const c = Math.cos(deg * D2R), s = Math.sin(deg * D2R); return [c * v[0] + s * v[1], -s * v[0] + c * v[1], v[2]]; }
+
+// ---------- device orientation ----------
+let iosK = null;
+function screenAngle() { return (screen.orientation && screen.orientation.angle) || window.orientation || 0; }
+function onOrient(e, absolute) {
+  if (e.alpha == null) return;
+  let alpha = e.alpha;
+  if (!absolute) {
+    if (typeof e.webkitCompassHeading === 'number') {
+      const k = A.n360(360 - e.webkitCompassHeading - e.alpha);
+      const good = e.beta > 10 && e.beta < 80 && Math.abs(e.gamma) < 35;
+      if (iosK == null) iosK = k;
+      else if (good) { let d = k - iosK; d = ((d + 540) % 360) - 180; iosK = A.n360(iosK + d * 0.05); }
+      alpha = e.alpha + iosK;
+    } else if (!e.absolute) { /* relative only: compass unknown, user can drag to fix */ }
+  }
+  gotSensor = true;
+  if (!sensorMode) return;
+  const a = alpha * D2R, b = e.beta * D2R, g = e.gamma * D2R;
+  const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
+  // R = Rz(a) Rx(b) Ry(g); columns are the device axes in East-North-Up
+  const X = [cA * cG - sA * sB * sG, sA * cG + cA * sB * sG, -cB * sG];
+  const Y = [-sA * cB, cA * cB, sB];
+  const Z = [cA * sG + sA * sB * cG, sA * sG - cA * sB * cG, cB * cG];
+  const th = screenAngle() * D2R, c = Math.cos(th), s = Math.sin(th);
+  let r = [c * X[0] - s * Y[0], c * X[1] - s * Y[1], c * X[2] - s * Y[2]];
+  let u = [s * X[0] + c * Y[0], s * X[1] + c * Y[1], s * X[2] + c * Y[2]];
+  let f = [-Z[0], -Z[1], -Z[2]];
+  target = { f: rotZ(f, azOffset), r: rotZ(r, azOffset), u: rotZ(u, azOffset) };
+}
+const hasAbs = 'ondeviceorientationabsolute' in window;
+if (hasAbs) addEventListener('deviceorientationabsolute', e => onOrient(e, true));
+addEventListener('deviceorientation', e => { if (!hasAbs) onOrient(e, !!e.absolute); else if (!gotSensor) onOrient(e, false); });
+
+async function startSensors() {
+  let denied = false;
+  try {
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      denied = (await DeviceOrientationEvent.requestPermission()) !== 'granted';
+    }
+  } catch (e) { denied = true; }
+  setSensor(true);
+  getGeo(false);
+  setTimeout(() => {
+    if (!gotSensor) {
+      setSensor(false);
+      toast(denied ? 'Motion access was blocked. Drag to look around.' : 'No motion sensors here. Drag to look around.', 4000);
+    }
+  }, 2000);
+}
+function setSensor(on) {
+  sensorMode = on;
+  $('bSensor').classList.toggle('on', on);
+  $('mode').textContent = on ? 'Point your phone · drag sideways to fix the compass' : 'Drag to look · pinch to zoom';
+  if (!on && basis) { const h = A.altaz(basis.f); view.az = h.az; view.alt = h.alt; }
+}
+
+// ---------- geolocation ----------
+function getGeo(loud) {
+  if (!navigator.geolocation) { if (loud) toast('Location is not available here. Type it in.'); return; }
+  navigator.geolocation.getCurrentPosition(p => {
+    loc = { lat: +p.coords.latitude.toFixed(3), lon: +p.coords.longitude.toFixed(3) };
+    store.set('loc', loc); fillPanel(); if (loud) toast('Location updated');
+  }, () => { if (loud || loc.guessed) toast('Could not get your location. Set it in settings.', 3500); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+}
+
+// ---------- camera ----------
+let camOn = false;
+async function toggleCam() {
+  const v = $('cam');
+  if (camOn) { (v.srcObject && v.srcObject.getTracks() || []).forEach(t => t.stop()); v.srcObject = null; camOn = false; }
+  else {
+    try { v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); camOn = true; }
+    catch (e) { toast('Camera is not available here.'); }
+  }
+  document.body.classList.toggle('camera', camOn);
+  $('bCam').classList.toggle('on', camOn);
+}
+
+// ---------- colours ----------
+const BV = [[-0.4, [155, 176, 255]], [0, [202, 216, 255]], [0.3, [248, 247, 255]], [0.6, [255, 244, 232]], [0.9, [255, 228, 196]], [1.2, [255, 210, 161]], [1.6, [255, 189, 111]], [2.0, [255, 170, 90]]];
+function bvRGB(bv) {
+  if (bv <= BV[0][0]) return BV[0][1];
+  for (let i = 1; i < BV.length; i++) if (bv <= BV[i][0]) {
+    const [b0, c0] = BV[i - 1], [b1, c1] = BV[i], t = (bv - b0) / (b1 - b0);
+    return c0.map((c, k) => Math.round(c + (c1[k] - c) * t));
+  }
+  return BV[BV.length - 1][1];
+}
+const PCOL = { sun: '#ffe9a8', mercury: '#c9c0b4', venus: '#fff3d6', mars: '#ff9a6a', jupiter: '#f4dcb6', saturn: '#f1d79b', uranus: '#b8f0f2', neptune: '#8fb4ff', moon: '#f2f0e6' };
+
+// ---------- render ----------
+let hits = [], cam = null, M = null, lastBodies = 0;
+function project(v) {
+  // v in equator-of-date -> camera coords via cam matrix
+  const x = cam[0] * v[0] + cam[1] * v[1] + cam[2] * v[2];
+  const y = cam[3] * v[0] + cam[4] * v[1] + cam[5] * v[2];
+  const z = cam[6] * v[0] + cam[7] * v[1] + cam[8] * v[2];
+  const k = PF * 2 / Math.max(1e-4, 1 + z);
+  return [W / 2 + x * k, H / 2 - y * k, z, x, y];
+}
+let PF = 1;
+function projENU(e) {
+  const x = dot(e, basis.r), y = dot(e, basis.u), z = dot(e, basis.f);
+  const k = PF * 2 / Math.max(1e-3, 1 + z);
+  return [W / 2 + x * k, H / 2 - y * k, z];
+}
+function onScreen(p, m = 0) { return p[2] > -0.3 && p[0] > -m && p[0] < W + m && p[1] > -m && p[1] < H + m; }
+
+function frame() {
+  requestAnimationFrame(frame);
+  if (!S.length) return;
+  const t = now();
+  if (Math.abs(t - lastPrec) > 864e5 * 30) precess(t);
+  if (Math.abs(t - lastBodies) > 2000) { bodies = A.bodies(t, loc.lat, loc.lon); lastBodies = t; }
+  M = A.enuMatrix(t, loc.lat, loc.lon);
+
+  // view basis
+  const tgt = sensorMode && target ? target : dragBasis();
+  if (!basis || dot(basis.f, tgt.f) < 0.6 || dot(basis.r, tgt.r) < 0.6) basis = tgt;
+  else {
+    const a = sensorMode ? 0.22 : 1;
+    let f = basis.f.map((x, i) => x + (tgt.f[i] - x) * a), r = basis.r.map((x, i) => x + (tgt.r[i] - x) * a);
+    f = A.unit(f); r = A.unit(r.map((x, i) => x - f[i] * dot(r, f)));
+    basis = { f, r, u: cross(r, f) };
+  }
+  // camera matrix = [r;u;f] * M
+  cam = [];
+  for (const row of [basis.r, basis.u, basis.f]) for (let j = 0; j < 3; j++) cam.push(row[0] * M[0][j] + row[1] * M[1][j] + row[2] * M[2][j]);
+  PF = (Math.min(W, H) / 2) / (2 * Math.tan(fov * D2R / 4));
+
+  const sun = bodies.find(b => b.id === 'sun');
+  const sunAlt = A.altaz(A.mul(M, sun.v)).alt;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  // sky colour by sun altitude
+  const day = Math.max(0, Math.min(1, (sunAlt + 12) / 18));
+  if (!camOn) {
+    const c1 = mix([6, 11, 26], [70, 120, 190], day), c2 = mix([14, 26, 60], [150, 190, 230], day);
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, rgb(c1)); g.addColorStop(1, rgb(c2));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  } else { ctx.fillStyle = 'rgba(6,11,26,.25)'; ctx.fillRect(0, 0, W, H); }
+  hits = [];
+  const starFade = 1 - day * 0.85;
+  const limit = Math.min(6, 4.6 + 1.4 * Math.log2(70 / fov)) - day * 3;
+  const zoomBoost = Math.max(1, Math.pow(70 / fov, 0.35));
+
+  // constellation lines
+  if (show.lines) {
+    ctx.strokeStyle = `rgba(124,196,255,${0.28 * starFade + 0.05})`; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const c of cons) {
+      const hl = selected && selected.kind === 'con' && selected === c;
+      if (hl) continue;
+      for (let k = 0; k < c.segs.length; k += 2) seg(S[c.segs[k]].v, S[c.segs[k + 1]].v);
+    }
+    ctx.stroke();
+    if (selected && selected.kind === 'con') {
+      ctx.strokeStyle = 'rgba(124,196,255,.95)'; ctx.lineWidth = 2; ctx.beginPath();
+      for (let k = 0; k < selected.segs.length; k += 2) seg(S[selected.segs[k]].v, S[selected.segs[k + 1]].v);
+      ctx.stroke();
+    }
+  }
+  // deep sky
+  if (show.dso) {
+    ctx.lineWidth = 1;
+    for (const m of mes) {
+      if (m.mag > (fov < 40 ? 11 : fov < 80 ? 8 : 6.5)) continue;
+      const p = project(m.v); if (!onScreen(p, 20)) continue;
+      const r = Math.max(4, Math.min(30, m.size / 60 * D2R * PF * 2));
+      ctx.strokeStyle = `rgba(190,170,255,${0.7 * starFade + 0.1})`;
+      ctx.beginPath();
+      if (m.type === 'Galaxy') ctx.ellipse(p[0], p[1], r, r * 0.5, 0.5, 0, 7);
+      else ctx.arc(p[0], p[1], r, 0, 7);
+      ctx.stroke();
+      if (fov < 60 || m.name) label(m.name ? `M${m.n} ${m.name}` : `M${m.n}`, p[0] + r + 4, p[1] + 4, 'rgba(200,185,255,.85)', 12);
+      hits.push({ x: p[0], y: p[1], o: m, pri: 3 });
+    }
+  }
+  // stars
+  for (let i = 0; i < S.length; i++) {
+    const s = S[i]; if (s.mag > limit) continue;
+    const p = project(s.v); if (!onScreen(p, 10)) continue;
+    const r = Math.max(0.7, (limit + 1.2 - s.mag) * 0.62) * zoomBoost;
+    const c = bvRGB(s.bv);
+    const al = Math.min(1, 0.35 + (limit - s.mag) * 0.3) * starFade;
+    if (s.mag < 1.6) {
+      const g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r * 3.2);
+      g.addColorStop(0, `rgba(${c},${0.45 * al})`); g.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r * 3.2, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = `rgba(${c},${al})`;
+    ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
+    hits.push({ x: p[0], y: p[1], o: s, pri: Math.max(0, Math.min(14, (4 - s.mag) * 4)) + (s.name ? 2 : 0) });
+    if (show.labels && s.name && s.mag < (fov < 40 ? 4.5 : fov < 80 ? 2.2 : 1.5))
+      label(s.name, p[0] + r + 5, p[1] + 4, `rgba(233,238,252,${0.75 * starFade + 0.15})`, 13);
+  }
+  // constellation names
+  if (show.cnames) for (const c of cons) {
+    const p = project(c.v); if (!onScreen(p, -10)) continue;
+    ctx.font = '600 12px Manrope,system-ui,sans-serif';
+    const w = ctx.measureText(c.name.toUpperCase()).width;
+    ctx.fillStyle = `rgba(124,196,255,${0.55 * starFade + 0.2})`; ctx.textAlign = 'center';
+    ctx.fillText(c.name.toUpperCase(), p[0], p[1]); ctx.textAlign = 'left';
+    hits.push({ x: p[0], y: p[1] - 4, o: c, pri: -20, w: w / 2 + 6 });
+  }
+  // solar system
+  for (const b of bodies) {
+    const p = project(b.v); if (!onScreen(p, 40)) continue;
+    const col = PCOL[b.id];
+    if (b.kind === 'moon') drawMoon(p, b, sun);
+    else if (b.kind === 'sun') {
+      const r = Math.max(9, b.size / 2 * D2R * PF * 2);
+      const g = ctx.createRadialGradient(p[0], p[1], r * 0.6, p[0], p[1], r * 4);
+      g.addColorStop(0, 'rgba(255,233,168,.6)'); g.addColorStop(1, 'rgba(255,233,168,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r * 4, 0, 7); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
+    } else {
+      const r = Math.max(2.5, (4 - b.mag) * 0.9) * zoomBoost;
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
+      if (b.id === 'saturn') { ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(p[0], p[1], r * 2.2, r * 0.8, -0.4, 0, 7); ctx.stroke(); }
+    }
+    label(b.name, p[0] + 12, p[1] + 4, '#ffcf8a', 14, 700);
+    hits.push({ x: p[0], y: p[1], o: b, pri: 20 });
+  }
+  // ground + compass points
+  if (show.ground) drawGround();
+  // selection
+  if (selected) drawSelected();
+  // centre reticle
+  ctx.strokeStyle = 'rgba(233,238,252,.35)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(W / 2, H / 2, 16, 0, 7);
+  ctx.moveTo(W / 2 - 26, H / 2); ctx.lineTo(W / 2 - 18, H / 2); ctx.moveTo(W / 2 + 18, H / 2); ctx.lineTo(W / 2 + 26, H / 2);
+  ctx.moveTo(W / 2, H / 2 - 26); ctx.lineTo(W / 2, H / 2 - 18); ctx.moveTo(W / 2, H / 2 + 18); ctx.lineTo(W / 2, H / 2 + 26);
+  ctx.stroke();
+  updateAim();
+  if ($('loading')) $('loading').remove();
+}
+function seg(a, b) {
+  const p = project(a), q = project(b);
+  if (p[2] < -0.2 || q[2] < -0.2) return;
+  if (!onScreen(p, W) && !onScreen(q, W)) return;
+  // shorten so lines don't touch stars
+  const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy); if (L < 12) return;
+  const g = 5 / L;
+  ctx.moveTo(p[0] + dx * g, p[1] + dy * g); ctx.lineTo(q[0] - dx * g, q[1] - dy * g);
+}
+function label(t, x, y, col, size, wt = 600) {
+  ctx.font = `${wt} ${size}px Manrope,system-ui,sans-serif`;
+  ctx.fillStyle = col; ctx.fillText(t, x, y);
+}
+const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
+const rgb = c => `rgb(${c})`;
+function drawMoon(p, b, sun) {
+  const R = Math.max(10, b.size / 2 * D2R * PF * 2);
+  // direction to the sun on screen
+  const sv = sun.v, mv = b.v, d = dot(sv, mv);
+  const tv = A.unit([mv[0] + 0.02 * (sv[0] - mv[0] * d), mv[1] + 0.02 * (sv[1] - mv[1] * d), mv[2] + 0.02 * (sv[2] - mv[2] * d)]);
+  const q = project(tv), ang = Math.atan2(q[1] - p[1], q[0] - p[0]);
+  ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(ang);
+  ctx.fillStyle = 'rgba(40,44,60,.9)'; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill();
+  const k = b.illum;
+  ctx.fillStyle = PCOL.moon; ctx.beginPath();
+  ctx.arc(0, 0, R, -Math.PI / 2, Math.PI / 2);
+  ctx.ellipse(0, 0, R * Math.abs(1 - 2 * k), R, 0, Math.PI / 2, -Math.PI / 2, k < 0.5);
+  ctx.fill(); ctx.restore();
+}
+function drawGround() {
+  const pts = [];
+  for (let a = 0; a <= 360; a += 3) pts.push(projENU([Math.sin(a * D2R), Math.cos(a * D2R), 0]));
+  const nad = [-basis.r[2], -basis.u[2], -basis.f[2]]; // nadir in camera coords
+  const nz = nad[2];
+  ctx.beginPath();
+  pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+  ctx.closePath();
+  let inside;
+  if (1 + nz < 1e-3) inside = false;
+  else { const k = PF * 2 / (1 + nz); inside = ctx.isPointInPath(W / 2 + nad[0] * k, H / 2 - nad[1] * k); }
+  ctx.save();
+  ctx.fillStyle = camOn ? 'rgba(10,16,30,.35)' : 'rgba(10,18,22,.93)';
+  if (inside) ctx.fill();
+  else { ctx.rect(-10, -10, W + 20, H + 20); ctx.fill('evenodd'); }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(124,196,255,.55)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke();
+  const names = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  names.forEach((n, i) => {
+    const a = i * 45 * D2R, p = projENU([Math.sin(a), Math.cos(a), 0]);
+    if (p[2] < 0 || p[0] < -20 || p[0] > W + 20 || p[1] < -20 || p[1] > H + 20) return;
+    ctx.font = `800 ${n.length === 1 ? 18 : 13}px Manrope,system-ui,sans-serif`;
+    ctx.fillStyle = n === 'N' ? '#ff8f7a' : 'rgba(233,238,252,.85)';
+    ctx.textAlign = 'center'; ctx.fillText(n, p[0], p[1] + 22); ctx.textAlign = 'left';
+  });
+}
+function drawSelected() {
+  const p = project(selected.v);
+  const vis = onScreen(p, -30);
+  if (vis) {
+    ctx.strokeStyle = '#7cc4ff'; ctx.lineWidth = 2;
+    const r = selected.kind === 'con' ? 0 : 16;
+    if (r) { ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.stroke(); }
+    return;
+  }
+  // off screen: arrow toward it
+  let x = p[3], y = p[4];
+  if (p[2] < -0.3 || !isFinite(p[0])) { const c = cam; const v = selected.v; x = c[0] * v[0] + c[1] * v[1] + c[2] * v[2]; y = c[3] * v[0] + c[4] * v[1] + c[5] * v[2]; }
+  const ang = Math.atan2(-y, x), R = Math.min(W, H) * 0.36;
+  const ax = W / 2 + Math.cos(ang) * R, ay = H / 2 + Math.sin(ang) * R;
+  ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang);
+  ctx.fillStyle = '#7cc4ff'; ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-8, -12); ctx.lineTo(-3, 0); ctx.lineTo(-8, 12); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.font = '700 14px Manrope,system-ui,sans-serif'; ctx.fillStyle = '#e9eefc'; ctx.textAlign = 'center';
+  ctx.fillText(titleOf(selected), ax - Math.cos(ang) * 30, ay - Math.sin(ang) * 30 + 5); ctx.textAlign = 'left';
+}
+
+// ---------- aim (what's under the crosshair) ----------
+let aimObj = null;
+function updateAim() {
+  let best = null, bd = 1e9;
+  for (const h of hits) {
+    if (h.o.kind === 'con') continue;
+    const d = Math.hypot(h.x - W / 2, h.y - H / 2);
+    if (d > 34) continue;
+    const sc = d - h.pri;
+    if (sc < bd) { bd = sc; best = h.o; }
+  }
+  const el = $('aim');
+  if (best !== aimObj) {
+    aimObj = best;
+    el.style.display = best && !$('sheet').classList.contains('open') ? 'block' : 'none';
+    if (best) el.innerHTML = `${esc(titleOf(best))} <span>· tap for info</span>`;
+  }
+}
+
+// ---------- info ----------
+function titleOf(o) {
+  if (o.kind === 'star') return o.name || o.des || ('HIP ' + o.hip);
+  if (o.kind === 'dso') return o.name ? `${o.name}` : `M${o.n}`;
+  if (o.kind === 'con') return o.name;
+  return o.name;
+}
+const conFull = ab => (CN[ab] || [ab])[0];
+const fmtT = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const fmtDay = ms => {
+  const d = new Date(ms), n = new Date(now());
+  const tom = new Date(n); tom.setDate(n.getDate() + 1);
+  if (d.toDateString() === n.toDateString()) return 'today ' + fmtT(ms);
+  if (d.toDateString() === tom.toDateString()) return 'tomorrow ' + fmtT(ms);
+  return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + fmtT(ms);
+};
+const dirName = az => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(az / 45) % 8];
+const nf = (x, d = 0) => x.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+const fact = (k, v) => `<div><b>${k}</b><span>${v}</span></div>`;
+
+const STAR_FACTS = {
+  'Sirius': 'The brightest star in the night sky. It has a tiny white-dwarf companion, Sirius B, about the size of Earth.',
+  'Canopus': 'The second-brightest star in the night sky. Spacecraft have used it as a guide star for navigation.',
+  'Rigil Kentaurus': 'Part of Alpha Centauri, the closest star system to the Sun. Its faint companion Proxima Centauri is the nearest star of all.',
+  'Arcturus': 'The brightest star in the northern half of the sky. An old orange giant, it is racing past the solar system at over 120 km/s.',
+  'Vega': 'Astronomers once used Vega to define magnitude zero. It was the North Star around 12,000 BC and will be again in about 12,000 years.',
+  'Capella': 'Looks like one star, but it is two yellow giant stars orbiting each other, with a second pair of faint red dwarfs farther out.',
+  'Rigel': 'A blue supergiant tens of thousands of times more luminous than the Sun, marking Orion\'s foot.',
+  'Procyon': 'Like Sirius, it has a white-dwarf companion. Its name means "before the dog" because it rises just before Sirius.',
+  'Betelgeuse': 'A red supergiant so large that, placed where the Sun is, it would swallow the orbit of Mars. It dimmed dramatically in 2019–2020 and will one day explode as a supernova.',
+  'Achernar': 'Spins so fast that it is one of the most flattened stars known, wider at the equator than at the poles.',
+  'Altair': 'Spins once every 9 hours or so, so fast that its equator bulges outward. One corner of the Summer Triangle.',
+  'Aldebaran': 'The orange eye of Taurus the Bull. It looks like part of the Hyades cluster, but is much closer to us than the cluster.',
+  'Antares': 'A red supergiant whose name means "rival of Mars" because of its similar red color.',
+  'Spica': 'Actually two hot blue stars orbiting each other every four days, so close that they are stretched into egg shapes.',
+  'Pollux': 'The brightest star in Gemini, an orange giant with a confirmed planet.',
+  'Fomalhaut': 'Surrounded by a ring of dust and debris, imaged by the Hubble and James Webb space telescopes.',
+  'Deneb': 'One of the most luminous stars visible to the eye, far more distant than the other stars of the Summer Triangle.',
+  'Regulus': 'The heart of Leo the Lion. It spins so fast it is close to flying apart.',
+  'Castor': 'Looks like one star, but is a family of six stars: three pairs orbiting one another.',
+  'Polaris': 'The North Star. It sits less than a degree from the north celestial pole, so it barely moves while the sky turns around it.',
+  'Algol': 'The "Demon Star". Every 2.87 days it fades for a few hours when a dimmer companion star passes in front of it.',
+  'Mizar': 'With its neighbor Alcor it forms a famous naked-eye double in the Big Dipper\'s handle.',
+  'Mira': 'A pulsating red giant that brightens and fades over about 11 months, sometimes vanishing from naked-eye view.',
+  'Alnilam': 'The middle star of Orion\'s Belt, a blue supergiant.',
+  'Bellatrix': 'Orion\'s left shoulder, a hot blue giant star.',
+  'Hadar': 'One of the two "Pointers" that lead to the Southern Cross.',
+  'Acrux': 'The brightest star of the Southern Cross, a system of several hot blue stars.'
+};
+const PLANET_FACTS = {
+  sun: '<span class="warn">Never look at the Sun directly or through binoculars.</span> It is a middle-aged yellow dwarf star.',
+  moon: 'Earth\'s only natural satellite. It always shows us the same face.',
+  mercury: 'The smallest planet and closest to the Sun. It never strays far from the Sun, so look low in twilight.',
+  venus: 'The brightest planet. Thick clouds reflect most of the sunlight that hits it. Often called the morning or evening star.',
+  mars: 'The Red Planet. Its color comes from rusty iron-oxide dust.',
+  jupiter: 'The largest planet. Even small binoculars show its four biggest moons as tiny dots in a line.',
+  saturn: 'Famous for its rings, which a small telescope can show.',
+  uranus: 'An ice giant tipped on its side. At the edge of naked-eye visibility under very dark skies.',
+  neptune: 'The farthest planet. You need binoculars or a telescope to see it.'
+};
+function starType(sp) {
+  if (!sp) return 'Star';
+  if (/^D/.test(sp)) return 'White dwarf';
+  const L = sp.match(/^[OBAFGKM]/i), cls = sp.match(/(Iab|Ia|Ib|III|II|IV|V|I)(?![a-z])/);
+  const color = L ? { O: 'Blue', B: 'Blue-white', A: 'White', F: 'Yellow-white', G: 'Yellow', K: 'Orange', M: 'Red' }[L[0].toUpperCase()] : '';
+  const t = cls ? ({ Ia: 'supergiant', Iab: 'supergiant', Ib: 'supergiant', I: 'supergiant', II: 'bright giant', III: 'giant', IV: 'subgiant', V: L && L[0] === 'G' ? 'dwarf, like the Sun' : 'main-sequence star' }[cls[1]]) : 'star';
+  return (color ? color + ' ' : '') + t;
+}
+function lightLeft(ly) {
+  const y = new Date(now()).getFullYear() - ly;
+  if (ly < 1) return '';
+  if (ly < 2000) return `The light you see left it around ${y > 0 ? Math.round(y) : Math.round(-y) + ' BC'}.`;
+  return `The light you see left it about ${nf(Math.round(ly / 100) * 100)} years ago.`;
+}
+function visibility(o, h0) {
+  const rd = A.v2radec(o.v), t = now();
+  const rs = A.riseSet(rd.ra, rd.dec, loc.lat, loc.lon, t, h0);
+  const h = A.altaz(A.mul(M, o.v));
+  const pos = h.alt > 0 ? `${nf(h.alt)}° up in the ${dirName(h.az)}` : `Below the horizon (${nf(-h.alt)}° down, ${dirName(h.az)})`;
+  let when;
+  if (rs.always) when = 'Never sets from where you are';
+  else if (rs.never) when = 'Never rises from where you are';
+  else when = h.alt > 0 ? `Sets ${fmtDay(rs.set)}` : `Rises ${fmtDay(rs.rise)}`;
+  return { pos, when, alt: h.alt, rd };
+}
+const raStr = ra => { const h = ra / 15; return `${Math.floor(h)}h ${nf(Math.floor((h % 1) * 60))}m`; };
+const decStr = d => `${d >= 0 ? '+' : '−'}${nf(Math.abs(d), 1)}°`;
+
+function infoHTML(o) {
+  if (o.kind === 'star') {
+    const vis = visibility(o), c = bvRGB(o.bv);
+    const temp = Math.round(4600 * (1 / (0.92 * o.bv + 1.7) + 1 / (0.92 * o.bv + 0.62)) / 100) * 100;
+    const lum = Math.pow(10, (4.83 - o.abs) / 2.5);
+    const con = cons.find(c => c.ab === o.con);
+    const sub = [o.name && o.des, `${starType(o.spect)} in ${conFull(o.con)}`].filter(Boolean).join(' · ');
+    return `<h2>${esc(titleOf(o))}</h2><div class="sub">${esc(sub)}</div>
+      <p><b>${esc(vis.pos)}.</b> ${esc(vis.when)}.</p>
+      ${STAR_FACTS[o.name] ? `<p>${esc(STAR_FACTS[o.name])}</p>` : ''}
+      <div class="facts">
+        ${fact('Distance', o.ly ? `${nf(o.ly, o.ly < 20 ? 1 : 0)} light-years` : 'Unknown')}
+        ${fact('Brightness', `mag ${nf(o.mag, 2)}${o.rank <= 1 ? ' · brightest' : o.rank <= 150 ? ` · #${o.rank}` : ''}`)}
+        ${fact('Color', `<i class="swatch" style="background:rgb(${c})"></i>${esc(starType(o.spect).split(' ')[0])}`)}
+        ${fact('Surface', o.bv > -0.5 && o.bv < 2.5 ? `about ${nf(temp)} °C` : '—')}
+        ${fact('Power', o.ly ? `${lum >= 10 ? nf(Math.round(lum)) : nf(lum, lum < 0.1 ? 3 : 1)}× the Sun` : '—')}
+        ${fact('Spectral type', esc(o.spect || '—'))}
+      </div>
+      <p class="note">${esc(lightLeft(o.ly))} ${con ? `Part of ${esc(con.name)}${con.eng && con.eng !== con.name ? ` (${esc(con.eng)})` : ''}.` : ''} RA ${raStr(vis.rd.ra)}, Dec ${decStr(vis.rd.dec)}${o.hip ? ` · HIP ${o.hip}` : ''}</p>`;
+  }
+  if (o.kind === 'planet' || o.kind === 'sun' || o.kind === 'moon') {
+    const vis = visibility(o, o.kind === 'sun' ? -0.833 : o.kind === 'moon' ? 0.125 : -0.5667);
+    let extra = '';
+    if (o.kind === 'moon') {
+      const pct = Math.round(o.illum * 100);
+      const ph = pct < 3 ? 'New Moon' : pct > 97 ? 'Full Moon' : (o.waxing ? 'Waxing ' : 'Waning ') + (pct < 47 ? 'crescent' : pct <= 53 ? (o.waxing ? '(first quarter)' : '(last quarter)') : 'gibbous');
+      extra = fact('Phase', esc(ph)) + fact('Lit', pct + '%') + fact('Distance', nf(Math.round(o.km)) + ' km') + fact('Light travel', nf(o.km / 299792, 2) + ' seconds');
+    } else if (o.kind === 'sun') {
+      extra = fact('Distance', nf(o.au * 149.598, 1) + ' million km') + fact('Light travel', nf(o.au * 8.317, 1) + ' minutes');
+    } else {
+      extra = fact('Brightness', 'mag ' + nf(o.mag, 1)) + fact('From Earth', nf(o.au * 149.598, 0) + ' million km')
+        + fact('Light travel', o.au * 8.317 < 120 ? nf(o.au * 8.317, 1) + ' minutes' : nf(o.au * 8.317 / 60, 1) + ' hours') + fact('From the Sun', nf(o.sunAu, 2) + ' AU');
+    }
+    const kind = { sun: 'Our star', moon: 'Earth\'s moon', planet: 'Planet' }[o.kind];
+    return `<h2>${esc(o.name)}</h2><div class="sub">${kind}</div>
+      <p><b>${esc(vis.pos)}.</b> ${esc(vis.when)}${o.kind === 'moon' ? ' (approx.)' : ''}.</p>
+      <p>${PLANET_FACTS[o.id]}</p>
+      <div class="facts">${extra}</div>
+      <p class="note">RA ${raStr(vis.rd.ra)}, Dec ${decStr(vis.rd.dec)}</p>`;
+  }
+  if (o.kind === 'dso') {
+    const vis = visibility(o);
+    const eye = o.mag <= 5 ? 'Visible to the naked eye from a dark site' : o.mag <= 8.5 ? 'Binoculars show it from a dark site' : 'Needs a telescope';
+    return `<h2>${esc(o.name || 'M' + o.n)}</h2><div class="sub">${esc(o.type)} in ${esc(conFull(o.con))} · Messier ${o.n}${o.ngc ? ' · ' + esc(o.ngc) : ''}</div>
+      <p><b>${esc(vis.pos)}.</b> ${esc(vis.when)}.</p>
+      <div class="facts">${fact('Brightness', 'mag ' + nf(o.mag, 1))}${fact('Apparent size', o.size ? nf(o.size, 0) + ' arcmin' : '—')}</div>
+      <p>${esc(eye)}.</p>
+      <p class="note">RA ${raStr(vis.rd.ra)}, Dec ${decStr(vis.rd.dec)}</p>`;
+  }
+  if (o.kind === 'con') {
+    const vis = visibility(o);
+    const top = o.members.slice().sort((a, b) => a.mag - b.mag).slice(0, 4).map(s => s.name || s.des).filter(Boolean);
+    return `<h2>${esc(o.name)}</h2><div class="sub">Constellation${o.eng && o.eng !== o.name ? ' · ' + esc(o.eng) : ''}</div>
+      <p><b>${esc(vis.pos)}.</b> ${esc(vis.when)}.</p>
+      <div class="facts">${fact('Brightest star', esc(o.bright ? (o.bright.name || o.bright.des) : '—'))}${fact('Stars in its figure', o.members.length)}</div>
+      ${top.length ? `<p class="note">Main stars: ${esc(top.join(', '))}</p>` : ''}`;
+  }
+  return '';
+}
+function select(o, center) {
+  selected = o;
+  if (!o) { $('sheet').classList.remove('open'); aimObj = undefined; return; }
+  $('info').innerHTML = infoHTML(o);
+  $('sheet').classList.add('open');
+  $('aim').style.display = 'none';
+  if (center && !sensorMode) {
+    const h = A.altaz(A.mul(M, o.v)); view.az = h.az; view.alt = h.alt;
+  }
+}
+// refresh the open card every 10 s so positions stay current
+setInterval(() => { if (selected && $('sheet').classList.contains('open')) $('info').innerHTML = infoHTML(selected); }, 10000);
+
+// ---------- input ----------
+const ptrs = new Map(); let pinch0 = null, drag = null, moved = 0;
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), fov }; drag = null; }
+  else { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }; moved = 0; }
+  closePanels();
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2 && pinch0) {
+    const [a, b] = [...ptrs.values()];
+    setFov(pinch0.fov * pinch0.d / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)));
+    moved = 99; return;
+  }
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  moved = Math.max(moved, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (moved < 8) return;
+  const dpp = fov / Math.min(W, H);
+  if (sensorMode) {
+    azOffset = A.n360(azOffset - dx * dpp);
+    store.set('azOffset', azOffset);
+    if (target) target = { f: rotZ(target.f, -dx * dpp), r: rotZ(target.r, -dx * dpp), u: rotZ(target.u, -dx * dpp) };
+    toast(`Compass adjusted ${nf(((azOffset + 180) % 360) - 180)}°`, 900);
+  } else {
+    view.az = A.n360(view.az - dx * dpp);
+    view.alt = Math.max(-89.9, Math.min(89.9, view.alt + dy * dpp));
+  }
+});
+function up(e) {
+  const wasTap = ptrs.size === 1 && moved < 8 && drag;
+  ptrs.delete(e.pointerId);
+  if (ptrs.size < 2) pinch0 = null;
+  if (wasTap) tap(e.clientX, e.clientY);
+  if (!ptrs.size) drag = null;
+}
+cv.addEventListener('pointerup', up);
+cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); drag = null; pinch0 = null; });
+cv.addEventListener('wheel', e => { e.preventDefault(); setFov(fov * Math.exp(e.deltaY * 0.0012)); }, { passive: false });
+function setFov(f) { fov = Math.max(8, Math.min(130, f)); }
+function tap(x, y) {
+  let best = null, bd = 1e9;
+  for (const h of hits) {
+    if (h.o.kind === 'con') continue;
+    const d = Math.hypot(h.x - x, h.y - y);
+    if (d > 40) continue;
+    const sc = d - h.pri;
+    if (sc < bd) { bd = sc; best = h.o; }
+  }
+  if (!best) for (const h of hits) {
+    if (h.o.kind !== 'con') continue;
+    if (Math.abs(h.x - x) < h.w && Math.abs(h.y - y) < 16) { best = h.o; break; }
+  }
+  select(best);
+}
+$('aim').addEventListener('click', () => aimObj && select(aimObj));
+$('bClose').addEventListener('click', () => select(null));
+$('bIn').addEventListener('click', () => setFov(fov / 1.4));
+$('bOut').addEventListener('click', () => setFov(fov * 1.4));
+$('bCam').addEventListener('click', toggleCam);
+$('bSensor').addEventListener('click', () => sensorMode ? setSensor(false) : startSensors());
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') { if (e.key === 'Escape') closePanels(); return; }
+  const step = fov / 10;
+  if (e.key === 'ArrowLeft') view.az = A.n360(view.az - step);
+  else if (e.key === 'ArrowRight') view.az = A.n360(view.az + step);
+  else if (e.key === 'ArrowUp') view.alt = Math.min(89.9, view.alt + step);
+  else if (e.key === 'ArrowDown') view.alt = Math.max(-89.9, view.alt - step);
+  else if (e.key === '+' || e.key === '=') setFov(fov / 1.25);
+  else if (e.key === '-') setFov(fov * 1.25);
+  else if (e.key === 'Escape') { select(null); closePanels(); }
+});
+
+// start screen
+$('bGo').addEventListener('click', () => { $('start').classList.add('hide'); startSensors(); });
+$('bDrag').addEventListener('click', () => { $('start').classList.add('hide'); setSensor(false); getGeo(false); });
+
+// ---------- panels ----------
+function closePanels() { $('panel').classList.add('hide'); $('search').classList.add('hide'); $('bSet').classList.remove('on'); $('bSearch').classList.remove('on'); }
+$('bSet').addEventListener('click', () => {
+  const open = $('panel').classList.contains('hide'); closePanels();
+  if (open) { $('panel').classList.remove('hide'); $('bSet').classList.add('on'); fillPanel(); }
+});
+$('bSearch').addEventListener('click', () => {
+  const open = $('search').classList.contains('hide'); closePanels();
+  if (open) { $('search').classList.remove('hide'); $('bSearch').classList.add('on'); $('q').focus(); doSearch(); }
+});
+function fillPanel() {
+  $('lat').value = loc.lat; $('lon').value = loc.lon;
+  document.querySelectorAll('.tg').forEach(b => b.classList.toggle('on', !!show[b.dataset.k]));
+  document.body.classList.toggle('night', show.night);
+  const t = new Date(now());
+  $('timeNote').textContent = timeShift ? `Showing ${t.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Showing the sky right now';
+  document.querySelectorAll('#timeRow .pill').forEach(b => b.classList.toggle('on', b.dataset.t === '0' && !timeShift));
+  const la = loc.lat, lo = loc.lon;
+  $('where').textContent = `${nf(Math.abs(la), 1)}°${la >= 0 ? 'N' : 'S'} ${nf(Math.abs(lo), 1)}°${lo >= 0 ? 'E' : 'W'}${loc.guessed ? ' (estimated)' : ''} · ${timeShift ? t.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'now'}`;
+}
+$('bGeo').addEventListener('click', () => getGeo(true));
+$('bApply').addEventListener('click', () => {
+  const la = parseFloat($('lat').value), lo = parseFloat($('lon').value);
+  if (!(la >= -90 && la <= 90 && lo >= -180 && lo <= 180)) { toast('Latitude −90 to 90, longitude −180 to 180'); return; }
+  loc = { lat: la, lon: lo }; store.set('loc', loc); lastBodies = 0; fillPanel(); toast('Location saved');
+});
+document.querySelectorAll('#timeRow .pill').forEach(b => b.addEventListener('click', () => {
+  const d = +b.dataset.t; timeShift = d ? timeShift + d : 0; lastBodies = 0; fillPanel();
+  if (selected) $('info').innerHTML = infoHTML(selected);
+}));
+document.querySelectorAll('.tg').forEach(b => b.addEventListener('click', () => {
+  show[b.dataset.k] = !show[b.dataset.k]; store.set('show', show); fillPanel();
+}));
+setInterval(fillPanel, 30000);
+
+// search
+function searchIndex() {
+  const items = [];
+  bodies.forEach(b => items.push({ t: b.name, s: b.kind === 'planet' ? 'Planet' : b.kind === 'moon' ? 'Moon' : 'Star', o: b }));
+  S.forEach(s => { if (s.name) items.push({ t: s.name, s: `${s.des || 'Star'}`, o: s, k: s.des }); else if (s.des && s.mag < 4) items.push({ t: s.des, s: conFull(s.con), o: s }); });
+  cons.forEach(c => items.push({ t: c.name, s: `Constellation${c.eng && c.eng !== c.name ? ' · ' + c.eng : ''}`, o: c, k: c.eng }));
+  mes.forEach(m => items.push({ t: m.name ? `${m.name}` : `M${m.n}`, s: `M${m.n} · ${m.type}`, o: m, k: `M${m.n} ${m.ngc}` }));
+  return items;
+}
+function doSearch() {
+  const q = $('q').value.trim().toLowerCase();
+  let items = searchIndex();
+  if (q) items = items.filter(i => i.t.toLowerCase().includes(q) || (i.k || '').toLowerCase().replace(/\s/g, '').includes(q.replace(/\s/g, '')) || (i.k || '').toLowerCase().includes(q));
+  else items = items.filter(i => i.o.kind !== 'star' && i.o.kind !== 'dso' && i.o.kind !== 'con').concat(items.filter(i => i.o.kind === 'star').slice(0, 20));
+  items = items.slice(0, 40);
+  $('results').innerHTML = items.map((i, k) => {
+    const h = M ? A.altaz(A.mul(M, i.o.v)) : { alt: 0 };
+    return `<li><button data-k="${k}"><span>${esc(i.t)}</span><small>${esc(i.s)}<br>${h.alt > 0 ? 'up now' : 'below horizon'}</small></button></li>`;
+  }).join('');
+  $('results').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { closePanels(); select(items[+b.dataset.k].o, true); }));
+}
+$('q').addEventListener('input', doSearch);
+
+// toast
+let tt = 0;
+function toast(msg, ms = 2400) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), ms); }
+
+// ---------- go ----------
+fillPanel();
+load().then(() => { requestAnimationFrame(frame); }).catch(e => { $('loading').textContent = 'Could not load star data. Open this page from a web server (not as a local file).'; });
+}
+</script>
+</body>
+</html>
