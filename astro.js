@@ -114,6 +114,12 @@
     return out;
   }
 
+  // Sun only (fast), unit vector in the equator of date
+  function sunVec(ms) {
+    const T = cenOf(jdOf(ms)), e = helio('earth', T);
+    return unit(mul(precMatrix(T), ecl2eq([-e[0], -e[1], -e[2]])));
+  }
+
   // Rows of the matrix taking equator-of-date vectors to local East/North/Up
   function enuMatrix(ms, lat, lon) {
     const L = (gmst(jdOf(ms)) + lon) * D2R, f = lat * D2R;
@@ -137,6 +143,6 @@
     return { rise: ms + n360(-H0 - H) / 360 * day, set: ms + n360(H0 - H) / 360 * day, transit };
   }
 
-  root.Astro = { D2R, R2D, n360, jdOf, cenOf, gmst, precMatrix, mul, unit, len, radec2v, v2radec, bodies, enuMatrix, altaz, riseSet, helio };
+  root.Astro = { D2R, R2D, n360, jdOf, cenOf, gmst, precMatrix, mul, unit, len, radec2v, v2radec, bodies, sunVec, enuMatrix, altaz, riseSet, helio };
   if (typeof module !== 'undefined') module.exports = root.Astro;
 })(typeof window !== 'undefined' ? window : globalThis);

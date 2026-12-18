@@ -1,11 +1,33 @@
 # Starpoint
 
-Point your phone at the sky and tap a star, planet, the Moon or a galaxy to see what it is.
+Point your phone at the sky and tap a star, planet, the Moon, a satellite or a galaxy to see what it is.
 
-Open the GitHub Pages link on your phone, tap **Start pointing**, and allow motion and location access.
+**Open it:** https://sabatierjosiah01-art.github.io/starpoint/
+
+Open it on your phone, tap **Start pointing**, and allow motion and location access.
+Add it to your home screen and it works offline, full screen, like an app.
 Without motion sensors (on a computer, say) you drag to look around and pinch or scroll to zoom.
 
+## What it does
+- 2,879 stars, 88 constellations with lines and pictures, and 109 Messier objects (galaxies, nebulae and star clusters)
+- The Sun, Moon and planets, worked out for your time and place
+- The ISS, Tiangong and about 150 bright satellites, with upcoming visible passes
+- **Tonight**: the Moon, planets, space station passes, meteor showers and showpiece objects worth seeing, with the best time for each
+- **Line up the map**: tap a star you know, aim at the real one and lock it in to correct the compass
+- Camera view: pinch until the dots sit on the real stars
+- Red night-vision mode, search, and a time control
+
+## Files
 - `index.html`: the app
 - `astro.js`: positions of the Sun, Moon and planets, precession, rise and set times
-- `data.json`: 2,874 stars to magnitude 5.5 and 109 Messier objects (HYG database v4.1, CC BY-SA 4.0),
-  plus modern constellation figures from Stellarium (GPL)
+- `data.json`: stars, Messier objects, constellation figures and picture anchors
+- `art/`: constellation pictures
+- `tles.txt`: satellite orbits, refreshed daily by `.github/workflows/satellites.yml`
+- `sw.js`, `manifest.webmanifest`, `icons/`: offline use and home-screen install
+
+## Credits
+- Stars: [HYG Database](https://github.com/astronexus/HYG-Database) v4.1, CC BY-SA 4.0
+- Constellation figures: [Stellarium](https://stellarium.org) modern sky culture, CC BY-SA 4.0
+- Constellation pictures: Stellarium (Johan Meuris), Free Art License
+- Satellite orbits: [CelesTrak](https://celestrak.org)
+- Orbit calculations: [satellite.js](https://github.com/shashwatak/satellite-js), MIT
